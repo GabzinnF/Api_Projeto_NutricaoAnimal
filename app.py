@@ -2,6 +2,7 @@ from flask import Flask, jsonify, request
 from flask_jwt_extended import (create_access_token, jwt_required, get_jwt_identity, JWTManager)
 from sqlalchemy import select
 from models import (db_session, Usuarios, Insumos, Galpoes, Blocos, Setores, Sensores, Leituras, AlertaOcorrencias)
+from datetime import datetime, timedelta
 
 app = Flask(__name__)
 app.config["JWT_SECRET_KEY"] = "batata"
@@ -73,7 +74,16 @@ def login():
     ).scalar_one_or_none()
 
     if usuario and usuario.check_password_hash(senha):
-        token = create_access_token(identity=str(usuario.id_usuario))
+        token = create_access_token(
+            identity=str(usuario.id_usuario),
+            additional_claims={
+                "id":usuario.id_usuario,
+               # "papel":usuario.papel,
+                "nome":usuario.nome,
+                "email":usuario.email
+            },
+            expires_delta = timedelta(minutes=30)
+        )
         return jsonify({
             "msg": "Login realizado com sucesso",
             "access_token": token,
@@ -88,15 +98,15 @@ def criar_galpao():
     dados = request.get_json() or {}
     nome = dados.get("nome")
     descricao = dados.get("descricao")
-    status = dados.get("status", "Ativo")
+    estatus = dados.get("status", "Ativo")
 
     if not nome or not descricao:
         return jsonify({"msg": "Preencha todos os campos"}), 400
-    if status not in ["Ativo", "Desativado"]:
+    if estatus not in ["Ativo", "Desativado"]:
         return jsonify({"msg": "Status inválido"}), 400
 
     try:
-        galpao = Galpoes(nome=nome, descricao=descricao, status=status)
+        galpao = Galpoes(nome=nome, descricao=descricao, estatus=estatus)
         db_session.add(galpao)
         db_session.commit()
         return jsonify({
@@ -111,15 +121,15 @@ def criar_galpao():
 @app.route("/api/editar_galpao/<int:id_galpao>", methods=["PUT"])
 def editar_galpao(id_galpao):
     dados = request.get_json() or {}
-    status = dados.get("status")
-    if status not in ["Ativo", "Desativado"]:
+    estatus = dados.get("status")
+    if estatus not in ["Ativo", "Desativado"]:
         return jsonify({"msg": "Status inválido"}), 400
 
     galpao = db_session.get(Galpoes, id_galpao)
     if not galpao:
         return jsonify({"msg": "Galpão não encontrado"}), 404
 
-    galpao.status = status
+    galpao.estatus = estatus
     db_session.commit()
     return jsonify({"msg": "Status atualizado", "galpao": galpao.serialize()}), 200
 
@@ -228,21 +238,16 @@ def criar_setor():
 @app.route("/api/cadastrar_sensores", methods=["POST"])
 def criar_sensor():
     dados = request.get_json() or {}
-    id_setor = dados.get("id_setor")
-    if not id_setor:
-        return jsonify({"msg": "Informe o setor"}), 400
-
+    id = dados.get("id")
+    nome_sensor = dados.get("nome_sensor")
     try:
-        setor = db_session.get(Setores, int(id_setor))
-        if not setor:
-            return jsonify({"msg": "Setor não encontrado"}), 404
         sensor_existente = db_session.execute(
-            select(Sensores).where(Sensores.id_setor == int(id_setor))
+            select(Sensores).where(Sensores.id == int(id),nome_sensor)
         ).scalar_one_or_none()
         if sensor_existente:
             return jsonify({"msg": "Esse setor já possui um sensor"}), 409
 
-        sensor = Sensores(id_setor=int(id_setor))
+        sensor = Sensores(id=int(id))
         db_session.add(sensor)
         db_session.commit()
         return jsonify({"msg": "Sensor cadastrado com sucesso", "sensor": sensor.serialize()}), 201
@@ -355,9 +360,14 @@ def listar(modelo, chave):
         return jsonify({"msg": str(erro)}), 500
 
 
+mostrar_lista = "listar_galpoes"
+
 @app.route("/todos_galpoes")
 def listar_galpoes():
+    teste = listar(Galpoes, "Galpoes")
+    print(teste)
     return listar(Galpoes, "Galpoes")
+
 
 
 @app.route("/todos_blocos")
@@ -434,4 +444,4 @@ def protegido():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, host="0.0.0.0", port=5000)
+    app.run(debug=True, host="0.0.0.0", port=5003)
