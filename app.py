@@ -1,7 +1,22 @@
 from flask import Flask, jsonify, request
-from flask_jwt_extended import (create_access_token, jwt_required, get_jwt_identity, JWTManager)
+from flask_jwt_extended import (
+    JWTManager,
+    create_access_token,
+    get_jwt_identity,
+    jwt_required,
+)
 from sqlalchemy import select
-from models import (db_session, Usuarios, Insumos, Galpoes, Blocos, Setores, Sensores, Leituras, AlertaOcorrencias)
+from models import (
+    AlertaOcorrencias,
+    Blocos,
+    Galpoes,
+    Insumos,
+    Leituras,
+    Sensores,
+    Setores,
+    Usuarios,
+    db_session,
+)
 
 app = Flask(__name__)
 app.config["JWT_SECRET_KEY"] = "batata"
@@ -9,7 +24,7 @@ jwt = JWTManager(app)
 
 
 @app.teardown_appcontext
-def shutdown_session(exception=None):
+def fechar_sessao(_exception=None):
     db_session.remove()
 
 
@@ -19,30 +34,31 @@ def home():
 
 
 @app.route("/cadastro_usuario", methods=["POST"])
+@app.route("/api/cadastro_usuario", methods=["POST"])
 def cadastro_usuario():
     dados = request.get_json() or {}
-    nome = dados.get("nome")
-    email = dados.get("email")
-    cpf = str(dados.get("cpf", "")).strip()
-    senha = dados.get("senha")
+    nome = str(dados.get("nome") or "").strip()
+    email = str(dados.get("email") or "").strip()
+    cpf = "".join(ch for ch in str(dados.get("cpf") or "") if ch.isdigit())
+    senha = str(dados.get("senha") or "")
 
     if not nome or not email or not cpf or not senha:
         return jsonify({"msg": "Preencha todos os campos"}), 400
 
-    if len(cpf) != 11 or not cpf.isdigit():
-        return jsonify({"msg": "CPF inválido"}), 400
+    if len(cpf) != 11:
+        return jsonify({"msg": "CPF deve ter 11 números"}), 400
 
     try:
-        usuario_email = db_session.execute(
+        existe_email = db_session.execute(
             select(Usuarios).where(Usuarios.email == email)
         ).scalar_one_or_none()
-        if usuario_email:
+        if existe_email:
             return jsonify({"msg": "E-mail já cadastrado"}), 409
 
-        usuario_cpf = db_session.execute(
+        existe_cpf = db_session.execute(
             select(Usuarios).where(Usuarios.cpf == cpf)
         ).scalar_one_or_none()
-        if usuario_cpf:
+        if existe_cpf:
             return jsonify({"msg": "CPF já cadastrado"}), 409
 
         usuario = Usuarios(nome=nome, email=email, cpf=cpf)
@@ -52,7 +68,7 @@ def cadastro_usuario():
 
         return jsonify({
             "msg": "Usuário cadastrado com sucesso",
-            "usuario": usuario.serialize()
+            "usuario": usuario.serialize(),
         }), 201
     except Exception as erro:
         db_session.rollback()
@@ -62,8 +78,8 @@ def cadastro_usuario():
 @app.route("/api/login", methods=["POST"])
 def login():
     dados = request.get_json() or {}
-    email = dados.get("email")
-    senha = dados.get("senha")
+    email = str(dados.get("email") or "").strip()
+    senha = str(dados.get("senha") or "")
 
     if not email or not senha:
         return jsonify({"msg": "Preencha todos os campos"}), 400
@@ -73,11 +89,14 @@ def login():
     ).scalar_one_or_none()
 
     if usuario and usuario.check_password_hash(senha):
-        token = create_access_token(identity=str(usuario.id_usuario))
+        token = create_access_token(
+            identity=str(usuario.id_usuario),
+            additional_claims={"nome": usuario.nome, "email": usuario.email},
+        )
         return jsonify({
             "msg": "Login realizado com sucesso",
             "access_token": token,
-            "usuario": usuario.serialize()
+            "usuario": usuario.serialize(),
         }), 200
 
     return jsonify({"msg": "E-mail ou senha incorretos"}), 401
@@ -86,22 +105,22 @@ def login():
 @app.route("/api/cadastrar_galpoes", methods=["POST"])
 def criar_galpao():
     dados = request.get_json() or {}
-    nome = dados.get("nome")
-    descricao = dados.get("descricao")
-    status = dados.get("status", "Ativo")
+    nome = str(dados.get("nome") or "").strip()
+    descricao = str(dados.get("descricao") or "").strip()
+    estatus = str(dados.get("estatus") or dados.get("status") or "Ativo").strip()
 
     if not nome or not descricao:
-        return jsonify({"msg": "Preencha todos os campos"}), 400
-    if status not in ["Ativo", "Desativado"]:
+        return jsonify({"msg": "Preencha nome e descrição"}), 400
+    if estatus not in ["Ativo", "Desativado"]:
         return jsonify({"msg": "Status inválido"}), 400
 
     try:
-        galpao = Galpoes(nome=nome, descricao=descricao, status=status)
+        galpao = Galpoes(nome=nome, descricao=descricao, status=estatus)
         db_session.add(galpao)
         db_session.commit()
         return jsonify({
             "msg": "Galpão cadastrado com sucesso",
-            "galpao": galpao.serialize()
+            "galpao": galpao.serialize(),
         }), 201
     except Exception as erro:
         db_session.rollback()
@@ -111,15 +130,15 @@ def criar_galpao():
 @app.route("/api/editar_galpao/<int:id_galpao>", methods=["PUT"])
 def editar_galpao(id_galpao):
     dados = request.get_json() or {}
-    status = dados.get("status")
-    if status not in ["Ativo", "Desativado"]:
+    estatus = str(dados.get("estatus") or dados.get("status") or "").strip()
+    if estatus not in ["Ativo", "Desativado"]:
         return jsonify({"msg": "Status inválido"}), 400
 
     galpao = db_session.get(Galpoes, id_galpao)
     if not galpao:
         return jsonify({"msg": "Galpão não encontrado"}), 404
 
-    galpao.status = status
+    galpao.status = estatus
     db_session.commit()
     return jsonify({"msg": "Status atualizado", "galpao": galpao.serialize()}), 200
 
@@ -127,18 +146,24 @@ def editar_galpao(id_galpao):
 @app.route("/api/cadastrar_blocos", methods=["POST"])
 def criar_bloco():
     dados = request.get_json() or {}
-    nome = dados.get("nome")
-    id_galpao = dados.get("id_galpao")
-    if not nome or not id_galpao:
+    nome = str(dados.get("nome") or "").strip()
+    id_galpao_raw = dados.get("id_galpao")
+
+    if not nome or id_galpao_raw in [None, ""]:
         return jsonify({"msg": "Preencha todos os campos"}), 400
 
     try:
-        if not db_session.get(Galpoes, int(id_galpao)):
+        id_galpao = int(str(id_galpao_raw))
+        if not db_session.get(Galpoes, id_galpao):
             return jsonify({"msg": "Galpão não encontrado"}), 404
-        bloco = Blocos(nome=nome, id_galpao=int(id_galpao))
+
+        bloco = Blocos(nome=nome, id_galpao=id_galpao)
         db_session.add(bloco)
         db_session.commit()
-        return jsonify({"msg": "Bloco cadastrado com sucesso", "bloco": bloco.serialize()}), 201
+        return jsonify({
+            "msg": "Bloco cadastrado com sucesso",
+            "bloco": bloco.serialize(),
+        }), 201
     except Exception as erro:
         db_session.rollback()
         return jsonify({"msg": str(erro)}), 500
@@ -148,28 +173,41 @@ def criar_bloco():
 def criar_insumo():
     dados = request.get_json() or {}
     campos = [
-        "nome", "tipo", "umidade_max", "umidade_min",
-        "temperatura_max", "temperatura_min", "quantidade",
-        "unidade_medida"
+        "nome",
+        "tipo",
+        "umidade_max",
+        "umidade_min",
+        "temperatura_max",
+        "temperatura_min",
+        "quantidade",
+        "unidade_medida",
     ]
     if any(dados.get(campo) in [None, ""] for campo in campos):
         return jsonify({"msg": "Preencha todos os campos"}), 400
 
     try:
-        insumo = Insumos(
-            nome=dados["nome"], tipo=dados["tipo"],
-            umidade_max=dados["umidade_max"],
-            umidade_min=dados["umidade_min"], umidade_atual="0",
-            temperatura_max=dados["temperatura_max"],
-            temperatura_min=dados["temperatura_min"],
-            temperatura_atual="0", quantidade=int(dados["quantidade"]),
-            unidade_medida=dados["unidade_medida"]
-        )
-        if insumo.quantidade < 0:
+        quantidade = float(str(dados.get("quantidade")))
+        if quantidade < 0:
             return jsonify({"msg": "A quantidade não pode ser negativa"}), 400
+
+        insumo = Insumos(
+            nome=str(dados.get("nome") or "").strip(),
+            tipo=str(dados.get("tipo") or "").strip(),
+            umidade_max=str(dados.get("umidade_max") or ""),
+            umidade_min=str(dados.get("umidade_min") or ""),
+            umidade_atual="0",
+            temperatura_max=str(dados.get("temperatura_max") or ""),
+            temperatura_min=str(dados.get("temperatura_min") or ""),
+            temperatura_atual="0",
+            quantidade=quantidade,
+            unidade_medida=str(dados.get("unidade_medida") or "").strip(),
+        )
         db_session.add(insumo)
         db_session.commit()
-        return jsonify({"msg": "Insumo cadastrado com sucesso", "insumo": insumo.serialize()}), 201
+        return jsonify({
+            "msg": "Insumo cadastrado com sucesso",
+            "insumo": insumo.serialize(),
+        }), 201
     except Exception as erro:
         db_session.rollback()
         return jsonify({"msg": str(erro)}), 500
@@ -178,25 +216,29 @@ def criar_insumo():
 @app.route("/api/cadastrar_setores", methods=["POST"])
 def criar_setor():
     dados = request.get_json() or {}
-    nome = dados.get("nome")
-    id_insumo = dados.get("id_insumo")
-    id_bloco = dados.get("id_bloco")
-    capacidade = dados.get("capacidade")
-    quantidade_atual = dados.get("quantidade_atual", 0)
+    nome = str(dados.get("nome") or "").strip()
+    id_insumo_raw = dados.get("id_insumo")
+    id_bloco_raw = dados.get("id_bloco")
+    capacidade_raw = dados.get("capacidade")
+    if capacidade_raw in [None, ""]:
+        capacidade_raw = dados.get("capacitade")
+    quantidade_atual_raw = dados.get("quantidade_atual", 0)
+    if quantidade_atual_raw in [None, ""]:
+        quantidade_atual_raw = 0
 
-    if not nome or not id_insumo or not id_bloco or capacidade in [None, ""]:
+    if not nome or id_insumo_raw in [None, ""] or id_bloco_raw in [None, ""] or capacidade_raw in [None, ""]:
         return jsonify({"msg": "Preencha todos os campos"}), 400
 
     try:
-        id_insumo = int(id_insumo)
-        id_bloco = int(id_bloco)
-        capacidade = float(capacidade)
-        quantidade_atual = float(quantidade_atual)
+        id_insumo = int(str(id_insumo_raw))
+        id_bloco = int(str(id_bloco_raw))
+        capacidade_val = float(str(capacidade_raw))
+        quantidade_atual = float(str(quantidade_atual_raw))
 
-        if capacidade <= 0 or quantidade_atual < 0:
-            return jsonify({"msg": "Quantidade inválida"}), 400
-        if quantidade_atual > capacidade:
-            return jsonify({"msg": "A quantidade ultrapassa a capacidade do setor"}), 400
+        if capacidade_val <= 0 or quantidade_atual < 0:
+            return jsonify({"msg": "Quantidade ou capacidade inválida"}), 400
+        if quantidade_atual > capacidade_val:
+            return jsonify({"msg": "Quantidade maior que a capacidade do setor"}), 400
 
         insumo = db_session.get(Insumos, id_insumo)
         bloco = db_session.get(Blocos, id_bloco)
@@ -208,18 +250,24 @@ def criar_setor():
         setores_existentes = db_session.execute(
             select(Setores).where(Setores.id_insumo == id_insumo)
         ).scalars().all()
-        quantidade_distribuida = sum(float(s.quantidade_atual or 0) for s in setores_existentes)
+        ja_alocado = sum(float(s.quantidade_atual or 0) for s in setores_existentes)
 
-        if quantidade_distribuida + quantidade_atual > float(insumo.quantidade or 0):
-            return jsonify({"msg": "Estoque insuficiente para essa distribuição"}), 400
+        if ja_alocado + quantidade_atual > float(insumo.quantidade or 0):
+            return jsonify({"msg": "Estoque insuficiente do insumo"}), 400
 
         setor = Setores(
-            nome=nome, id_insumo=id_insumo, id_bloco=id_bloco,
-            capacidade=capacidade, quantidade_atual=quantidade_atual
+            nome=nome,
+            id_insumo=id_insumo,
+            id_bloco=id_bloco,
+            capacidade=capacidade_val,
+            quantidade_atual=quantidade_atual,
         )
         db_session.add(setor)
         db_session.commit()
-        return jsonify({"msg": "Setor cadastrado com sucesso", "setor": setor.serialize()}), 201
+        return jsonify({
+            "msg": "Setor cadastrado com sucesso",
+            "setor": setor.serialize(),
+        }), 201
     except Exception as erro:
         db_session.rollback()
         return jsonify({"msg": str(erro)}), 500
@@ -228,62 +276,63 @@ def criar_setor():
 @app.route("/api/cadastrar_sensores", methods=["POST"])
 def criar_sensor():
     dados = request.get_json() or {}
-    id_setor = dados.get("id_setor")
-    if not id_setor:
+    id_setor_raw = dados.get("id_setor")
+    if id_setor_raw in [None, ""]:
         return jsonify({"msg": "Informe o setor"}), 400
 
     try:
-        setor = db_session.get(Setores, int(id_setor))
+        id_setor = int(str(id_setor_raw))
+        setor = db_session.get(Setores, id_setor)
         if not setor:
             return jsonify({"msg": "Setor não encontrado"}), 404
+
         sensor_existente = db_session.execute(
-            select(Sensores).where(Sensores.id_setor == int(id_setor))
+            select(Sensores).where(Sensores.id_setor == id_setor)
         ).scalar_one_or_none()
         if sensor_existente:
             return jsonify({"msg": "Esse setor já possui um sensor"}), 409
 
-        sensor = Sensores(id_setor=int(id_setor))
+        sensor = Sensores(id_setor=id_setor)
         db_session.add(sensor)
         db_session.commit()
-        return jsonify({"msg": "Sensor cadastrado com sucesso", "sensor": sensor.serialize()}), 201
+        return jsonify({
+            "msg": "Sensor cadastrado com sucesso",
+            "sensor": sensor.serialize(),
+        }), 201
     except Exception as erro:
         db_session.rollback()
         return jsonify({"msg": str(erro)}), 500
 
 
-def verificar_alerta(leitura, sensor, insumo, setor):
-    valor = float(leitura.valor_leitura)
+def verificar_alerta(leitura, insumo):
+    valor = float(leitura.valor_leitura or 0)
 
     if leitura.tipo_leitura == "temperatura":
-        minimo = float(insumo.temperatura_min)
-        maximo = float(insumo.temperatura_max)
+        minimo = float(insumo.temperatura_min or 0)
+        maximo = float(insumo.temperatura_max or 0)
         tipo = 1
-        nome_tipo = "temperatura"
     else:
-        minimo = float(insumo.umidade_min)
-        maximo = float(insumo.umidade_max)
+        minimo = float(insumo.umidade_min or 0)
+        maximo = float(insumo.umidade_max or 0)
         tipo = 2
-        nome_tipo = "umidade"
 
     if valor < minimo or valor > maximo:
-        status = "CRÍTICO"
+        status_alerta = "CRÍTICO"
     elif valor <= minimo + 2 or valor >= maximo - 2:
-        status = "ATENÇÃO"
+        status_alerta = "ATENÇÃO"
     else:
         return
 
-    alerta_aberto = db_session.execute(
-        select(AlertaOcorrencias).where(
-            AlertaOcorrencias.id_leitura == leitura.id_leitura
-        )
+    alerta_existente = db_session.execute(
+        select(AlertaOcorrencias).where(AlertaOcorrencias.id_leitura == leitura.id_leitura)
     ).scalar_one_or_none()
 
-    if not alerta_aberto:
+    if not alerta_existente:
         alerta = AlertaOcorrencias(
             id_leitura=leitura.id_leitura,
             valor_registrado=leitura.valor_leitura,
             tipo_alerta=tipo,
-            status_=status
+            status_=status_alerta,
         )
         db_session.add(alerta)
 
@@ -291,15 +340,16 @@ def verificar_alerta(leitura, sensor, insumo, setor):
 @app.route("/api/cadastrar_leituras", methods=["POST"])
 def criar_leitura():
     dados = request.get_json() or {}
-    id_sensor = dados.get("id_sensor")
-    temperatura = dados.get("valor_leitura_temperatura")
-    umidade = dados.get("valor_leitura_umidade")
+    id_sensor_raw = dados.get("id_sensor")
+    temp_raw = dados.get("valor_leitura_temperatura")
+    umid_raw = dados.get("valor_leitura_umidade")
 
-    if id_sensor is None or temperatura is None or umidade is None:
+    if id_sensor_raw in [None, ""] or temp_raw in [None, ""] or umid_raw in [None, ""]:
         return jsonify({"msg": "Preencha todos os campos"}), 400
 
     try:
-        sensor = db_session.get(Sensores, int(id_sensor))
+        id_sensor = int(str(id_sensor_raw))
+        sensor = db_session.get(Sensores, id_sensor)
         if not sensor:
             return jsonify({"msg": "Sensor não encontrado"}), 404
 
@@ -314,24 +364,26 @@ def criar_leitura():
         if not insumo:
             return jsonify({"msg": "Insumo não encontrado"}), 404
 
-        temperatura = float(temperatura)
-        umidade = float(umidade)
+        temperatura = float(str(temp_raw))
+        umidade = float(str(umid_raw))
 
-        leitura_temperatura = Leituras(
-            id_sensor=int(id_sensor), valor_leitura=temperatura,
-            tipo_leitura="temperatura"
+        leitura_temp = Leituras(
+            id_sensor=id_sensor,
+            valor_leitura=temperatura,
+            tipo_leitura="temperatura",
         )
-        db_session.add(leitura_temperatura)
+        db_session.add(leitura_temp)
         db_session.flush()
-        verificar_alerta(leitura_temperatura, sensor, insumo, setor)
+        verificar_alerta(leitura_temp, insumo)
 
-        leitura_umidade = Leituras(
-            id_sensor=int(id_sensor), valor_leitura=umidade,
-            tipo_leitura="umidade"
+        leitura_umid = Leituras(
+            id_sensor=id_sensor,
+            valor_leitura=umidade,
+            tipo_leitura="umidade",
         )
-        db_session.add(leitura_umidade)
+        db_session.add(leitura_umid)
         db_session.flush()
-        verificar_alerta(leitura_umidade, sensor, insumo, setor)
+        verificar_alerta(leitura_umid, insumo)
 
         insumo.temperatura_atual = str(temperatura)
         insumo.umidade_atual = str(umidade)
@@ -339,86 +391,112 @@ def criar_leitura():
 
         return jsonify({
             "msg": "Leituras cadastradas com sucesso",
-            "temperatura": leitura_temperatura.serialize(),
-            "umidade": leitura_umidade.serialize()
+            "temperatura": leitura_temp.serialize(),
+            "umidade": leitura_umid.serialize(),
         }), 201
     except Exception as erro:
         db_session.rollback()
         return jsonify({"msg": str(erro)}), 500
 
 
-def listar(modelo, chave):
+@app.route("/todos_galpoes")
+def listar_galpoes():
     try:
-        resultado = db_session.execute(select(modelo)).scalars().all()
-        return jsonify({chave: [item.serialize() for item in resultado]}), 200
+        itens = db_session.execute(select(Galpoes)).scalars().all()
+        return jsonify({"Galpoes": [item.serialize() for item in itens]}), 200
     except Exception as erro:
         return jsonify({"msg": str(erro)}), 500
 
 
-@app.route("/todos_galpoes")
-def listar_galpoes():
-    return listar(Galpoes, "Galpoes")
-
-
 @app.route("/todos_blocos")
 def listar_blocos():
-    return listar(Blocos, "Blocos")
+    try:
+        itens = db_session.execute(select(Blocos)).scalars().all()
+        return jsonify({"Blocos": [item.serialize() for item in itens]}), 200
+    except Exception as erro:
+        return jsonify({"msg": str(erro)}), 500
 
 
 @app.route("/todos_setores")
 def listar_setores():
-    return listar(Setores, "Setores")
+    try:
+        itens = db_session.execute(select(Setores)).scalars().all()
+        return jsonify({"Setores": [item.serialize() for item in itens]}), 200
+    except Exception as erro:
+        return jsonify({"msg": str(erro)}), 500
 
 
 @app.route("/todos_insumos")
 def listar_insumos():
-    return listar(Insumos, "Insumos")
+    try:
+        itens = db_session.execute(select(Insumos)).scalars().all()
+        return jsonify({"Insumos": [item.serialize() for item in itens]}), 200
+    except Exception as erro:
+        return jsonify({"msg": str(erro)}), 500
 
 
 @app.route("/todos_sensores")
 def listar_sensores():
-    return listar(Sensores, "Sensores")
+    try:
+        itens = db_session.execute(select(Sensores)).scalars().all()
+        return jsonify({"Sensores": [item.serialize() for item in itens]}), 200
+    except Exception as erro:
+        return jsonify({"msg": str(erro)}), 500
 
 
 @app.route("/todas_leituras")
 def listar_leituras():
-    return listar(Leituras, "Leitura")
+    try:
+        itens = db_session.execute(select(Leituras)).scalars().all()
+        return jsonify({"Leitura": [item.serialize() for item in itens]}), 200
+    except Exception as erro:
+        return jsonify({"msg": str(erro)}), 500
 
 
 @app.route("/todos_usuarios")
 def listar_usuarios():
-    return listar(Usuarios, "Usuario")
+    try:
+        itens = db_session.execute(select(Usuarios)).scalars().all()
+        return jsonify({"Usuario": [item.serialize() for item in itens]}), 200
+    except Exception as erro:
+        return jsonify({"msg": str(erro)}), 500
 
 
 @app.route("/todos_alertas")
 def listar_alertas():
     try:
         resultado = db_session.execute(select(AlertaOcorrencias)).scalars().all()
-        alertas = []
+        lista_alertas = []
 
         for alerta in resultado:
             dados = alerta.serialize()
+            nome_setor = "Não identificado"
+            nome_bloco = "Não identificado"
+            nome_galpao = "Não identificado"
+            tipo_leitura = "Não identificado"
+
             leitura = db_session.get(Leituras, alerta.id_leitura)
-            setor = None
-            bloco = None
-            galpao = None
-
-            if leitura:
+            if leitura is not None:
+                tipo_leitura = str(leitura.tipo_leitura or "Não identificado")
                 sensor = db_session.get(Sensores, leitura.id_sensor)
-                if sensor:
+                if sensor is not None:
                     setor = db_session.get(Setores, sensor.id_setor)
-                    if setor:
+                    if setor is not None:
+                        nome_setor = str(setor.nome or "Não identificado")
                         bloco = db_session.get(Blocos, setor.id_bloco)
-                        if bloco:
+                        if bloco is not None:
+                            nome_bloco = str(bloco.nome or "Não identificado")
                             galpao = db_session.get(Galpoes, bloco.id_galpao)
+                            if galpao is not None:
+                                nome_galpao = str(galpao.nome or "Não identificado")
 
-            dados["nome_setor"] = setor.nome if setor else "Não identificado"
-            dados["nome_bloco"] = bloco.nome if bloco else "Não identificado"
-            dados["nome_galpao"] = galpao.nome if galpao else "Não identificado"
-            dados["tipo_leitura"] = leitura.tipo_leitura if leitura else "Não identificado"
-            alertas.append(dados)
+            dados["nome_setor"] = nome_setor
+            dados["nome_bloco"] = nome_bloco
+            dados["nome_galpao"] = nome_galpao
+            dados["tipo_leitura"] = tipo_leitura
+            lista_alertas.append(dados)
 
-        return jsonify({"Alerta": alertas}), 200
+        return jsonify({"Alerta": lista_alertas}), 200
     except Exception as erro:
         db_session.rollback()
         return jsonify({"msg": str(erro)}), 500
@@ -429,7 +507,7 @@ def listar_alertas():
 def protegido():
     return jsonify({
         "msg": "Acesso autorizado",
-        "usuario": get_jwt_identity()
+        "usuario": get_jwt_identity(),
     }), 200
 
 

@@ -1,9 +1,19 @@
-from sqlalchemy import create_engine, String, Integer, Column, DateTime, Float, ForeignKey, func
-from sqlalchemy.orm import sessionmaker, scoped_session, declarative_base
-from werkzeug.security import generate_password_hash, check_password_hash
+from sqlalchemy import (
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    create_engine,
+    func,
+)
+from sqlalchemy.orm import declarative_base, scoped_session, sessionmaker
+from werkzeug.security import check_password_hash, generate_password_hash
 
-engine = create_engine('mysql+pymysql://root:senaisp@localhost:3306/monitoramento_nutricao_animal')
-
+engine = create_engine(
+    "mysql+pymysql://root:senaisp@localhost:3306/monitoramento_nutricao_animal"
+)
 
 session_factory = sessionmaker(bind=engine)
 db_session = scoped_session(session_factory)
@@ -22,9 +32,10 @@ class Usuarios(Base):
     def serialize(self):
         return {
             "id": self.id_usuario,
+            "id_usuario": self.id_usuario,
             "nome": self.nome,
             "cpf": self.cpf,
-            "email": self.email
+            "email": self.email,
         }
 
     def set_password(self, password):
@@ -40,14 +51,16 @@ class Galpoes(Base):
     id_galpao = Column(Integer, primary_key=True)
     nome = Column(String(100))
     descricao = Column(String(255))
-    status = Column(String(20), default="Ativo")
+    status = Column("estatus", String(20), default="Ativo")
 
     def serialize(self):
         return {
             "id": self.id_galpao,
+            "id_galpao": self.id_galpao,
             "nome": self.nome,
             "descricao": self.descricao,
-            "status": self.status
+            "status": self.status,
+            "estatus": self.status,
         }
 
 
@@ -63,7 +76,7 @@ class Blocos(Base):
             "id": self.id_bloco,
             "id_bloco": self.id_bloco,
             "id_galpao": self.id_galpao,
-            "nome": self.nome
+            "nome": self.nome,
         }
 
 
@@ -95,7 +108,7 @@ class Insumos(Base):
             "temperatura_min": self.temperatura_min,
             "temperatura_atual": self.temperatura_atual,
             "quantidade": self.quantidade,
-            "unidade_medida": self.unidade_medida
+            "unidade_medida": self.unidade_medida,
         }
 
 
@@ -111,12 +124,14 @@ class Setores(Base):
 
     def serialize(self):
         return {
+            "id": self.id_setor,
             "id_setor": self.id_setor,
             "nome": self.nome,
             "id_insumo": self.id_insumo,
             "id_bloco": self.id_bloco,
             "capacidade": self.capacidade,
-            "quantidade_atual": self.quantidade_atual
+            "capacitade": self.capacidade,
+            "quantidade_atual": self.quantidade_atual,
         }
 
 
@@ -128,8 +143,9 @@ class Sensores(Base):
 
     def serialize(self):
         return {
+            "id": self.id_sensor,
             "id_sensor": self.id_sensor,
-            "id_setor": self.id_setor
+            "id_setor": self.id_setor,
         }
 
 
@@ -144,11 +160,12 @@ class Leituras(Base):
 
     def serialize(self):
         return {
+            "id": self.id_leitura,
             "id_leitura": self.id_leitura,
             "id_sensor": self.id_sensor,
             "valor_leitura": self.valor_leitura,
             "tipo_leitura": self.tipo_leitura,
-            "data_hora": self.data_hora.isoformat() if self.data_hora else None
+            "data_hora": self.data_hora.isoformat() if self.data_hora else None,
         }
 
 
@@ -165,11 +182,13 @@ class AlertaOcorrencias(Base):
 
     def serialize(self):
         return {
+            "id": self.id_alerta,
             "id_alerta": self.id_alerta,
             "id_leitura": self.id_leitura,
             "valor_registrado": self.valor_registrado,
             "data_hora_inicio": self.data_hora_inicio.isoformat() if self.data_hora_inicio else None,
             "data_hora_fim": self.data_hora_fim.isoformat() if self.data_hora_fim else None,
             "tipo_alerta": self.tipo_alerta,
-            "status_": self.status_
+            "status_": self.status_,
+            "status": self.status_,
         }
