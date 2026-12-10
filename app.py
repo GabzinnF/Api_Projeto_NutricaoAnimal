@@ -1,3 +1,4 @@
+import random
 from flask import Flask, jsonify, request
 from flask_jwt_extended import (
     JWTManager,
@@ -21,6 +22,11 @@ from models import (
 app = Flask(__name__)
 app.config["JWT_SECRET_KEY"] = "batata"
 jwt = JWTManager(app)
+
+
+def sortear_valor_1_a_80():
+    """Seleciona um número inteiro de 1 a 80 usando random."""
+    return random.randint(1, 80)
 
 
 @app.teardown_appcontext
@@ -308,20 +314,16 @@ def verificar_alerta(leitura, insumo):
     valor = float(leitura.valor_leitura or 0)
 
     if leitura.tipo_leitura == "temperatura":
-        minimo = float(insumo.temperatura_min or 0)
-        maximo = float(insumo.temperatura_max or 0)
+        limite_max = float(insumo.temperatura_max or 0)
         tipo = 1
     else:
-        minimo = float(insumo.umidade_min or 0)
-        maximo = float(insumo.umidade_max or 0)
+        limite_max = float(insumo.umidade_max or 0)
         tipo = 2
 
-    if valor < minimo or valor > maximo:
-        status_alerta = "CRÍTICO"
-    elif valor <= minimo + 2 or valor >= maximo - 2:
-        status_alerta = "ATENÇÃO"
+    if valor < limite_max:
+        status_alerta = "Normal"
     else:
-        return
+        status_alerta = "Alerta"
 
     alerta_existente = db_session.execute(
         select(AlertaOcorrencias).where(AlertaOcorrencias.id_leitura == leitura.id_leitura)
@@ -335,6 +337,7 @@ def verificar_alerta(leitura, insumo):
             status_=status_alerta,
         )
         db_session.add(alerta)
+    return status_alerta
 
 
 @app.route("/api/cadastrar_leituras", methods=["POST"])
@@ -344,8 +347,8 @@ def criar_leitura():
     temp_raw = dados.get("valor_leitura_temperatura")
     umid_raw = dados.get("valor_leitura_umidade")
 
-    if id_sensor_raw in [None, ""] or temp_raw in [None, ""] or umid_raw in [None, ""]:
-        return jsonify({"msg": "Preencha todos os campos"}), 400
+    if id_sensor_raw in [None, ""]:
+        return jsonify({"msg": "Informe o sensor"}), 400
 
     try:
         id_sensor = int(str(id_sensor_raw))
@@ -364,8 +367,16 @@ def criar_leitura():
         if not insumo:
             return jsonify({"msg": "Insumo não encontrado"}), 404
 
-        temperatura = float(str(temp_raw))
-        umidade = float(str(umid_raw))
+        temperatura = (
+            float(str(temp_raw))
+            if temp_raw not in [None, ""]
+            else float(sortear_valor_1_a_80())
+        )
+        umidade = (
+            float(str(umid_raw))
+            if umid_raw not in [None, ""]
+            else float(sortear_valor_1_a_80())
+        )
 
         leitura_temp = Leituras(
             id_sensor=id_sensor,
@@ -374,7 +385,7 @@ def criar_leitura():
         )
         db_session.add(leitura_temp)
         db_session.flush()
-        verificar_alerta(leitura_temp, insumo)
+        status_temp = verificar_alerta(leitura_temp, insumo)
 
         leitura_umid = Leituras(
             id_sensor=id_sensor,
@@ -383,7 +394,7 @@ def criar_leitura():
         )
         db_session.add(leitura_umid)
         db_session.flush()
-        verificar_alerta(leitura_umid, insumo)
+        status_umid = verificar_alerta(leitura_umid, insumo)
 
         insumo.temperatura_atual = str(temperatura)
         insumo.umidade_atual = str(umidade)
@@ -391,6 +402,8 @@ def criar_leitura():
 
         return jsonify({
             "msg": "Leituras cadastradas com sucesso",
+            "status_temperatura": status_temp,
+            "status_umidade": status_umid,
             "temperatura": leitura_temp.serialize(),
             "umidade": leitura_umid.serialize(),
         }), 201
@@ -474,6 +487,7 @@ def listar_alertas():
             nome_bloco = "Não identificado"
             nome_galpao = "Não identificado"
             tipo_leitura = "Não identificado"
+            limite_max = None
 
             leitura = db_session.get(Leituras, alerta.id_leitura)
             if leitura is not None:
@@ -489,11 +503,26 @@ def listar_alertas():
                             galpao = db_session.get(Galpoes, bloco.id_galpao)
                             if galpao is not None:
                                 nome_galpao = str(galpao.nome or "Não identificado")
+                        insumo = db_session.get(Insumos, setor.id_insumo)
+                        if insumo is not None:
+                            valor_num = float(leitura.valor_leitura or 0)
+                            if tipo_leitura == "temperatura":
+                                limite_max = insumo.temperatura_max
+                                max_num = float(insumo.temperatura_max or 0)
+                            else:
+                                limite_max = insumo.umidade_max
+                                max_num = float(insumo.umidade_max or 0)
+
+                            status_calculado = "Normal" if valor_num < max_num else "Alerta"
+                            dados["status_"] = status_calculado
+                            dados["status"] = status_calculado
 
             dados["nome_setor"] = nome_setor
             dados["nome_bloco"] = nome_bloco
             dados["nome_galpao"] = nome_galpao
             dados["tipo_leitura"] = tipo_leitura
+            dados["limite_max"] = limite_max
+            dados["temperatura_max"] = limite_max
             lista_alertas.append(dados)
 
         return jsonify({"Alerta": lista_alertas}), 200

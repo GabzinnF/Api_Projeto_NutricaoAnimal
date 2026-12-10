@@ -12,7 +12,7 @@ from sqlalchemy.orm import declarative_base, scoped_session, sessionmaker
 from werkzeug.security import check_password_hash, generate_password_hash
 
 engine = create_engine(
-    "mysql+pymysql://root:senaisp@localhost:3306/monitoramento_nutricao_animal"
+    "mysql+pymysql://root:Heitoral#2021@localhost:3306/monitoramento_nutricao_animal"
 )
 
 session_factory = sessionmaker(bind=engine)
